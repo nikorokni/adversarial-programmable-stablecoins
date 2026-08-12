@@ -15,6 +15,8 @@ This repository studies a narrow but consequential question: **can a programmabl
 
 The project is intentionally both analytical and executable. A restricted stablecoin blocks a direct Alice-to-Bob payment. An issuer-approved wrapper then accepts the same units and issues transferable receipts, allowing Bob to control the value without any forbidden transfer of the underlying token. The failure is therefore not reentrancy, access control, or arithmetic. It is a mismatch between the contract predicate and the economic requirement.
 
+![Semantic policy leakage through an approved wrapper](figures/semantic_policy_leakage.png)
+
 ## Research contribution
 
 - A requirements-led threat model for destination-bound, expiring, purpose-bound, and jurisdiction-bound stablecoins.
@@ -43,6 +45,7 @@ forge fmt --check
 forge build
 forge test -vvv
 python3 analysis/simulate.py
+python3 analysis/plot_results.py
 ```
 
 Compile the paper with:
@@ -63,5 +66,5 @@ This is research software designed to make a specification failure observable. I
 
 ## Author
 
-**Niko Rokni** — MSc Big Data Technologies, University of East London  
+**Niko Rokni**  
 [GitHub](https://github.com/nikorokni)

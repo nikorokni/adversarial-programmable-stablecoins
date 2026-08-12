@@ -6,6 +6,7 @@
 \usepackage{xcolor}
 \usepackage{hyperref}
 \usepackage{graphicx}
+\usepackage{array}
 \usepackage{listings}
 \hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
 \lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single}
@@ -30,6 +31,15 @@ The resulting problem is easily missed when analysis stops at the first contract
 Existing work has separately clarified stablecoin mechanisms, DeFi composition, smart-contract attacks, and the requirements of digital cash \cite{moin2020sok,clark2020sok,werner2022sok,stajano2023sleepwalking}. Work on expiring digital cash has also shown that seemingly simple monetary conditions contain difficult security and usability questions \cite{stajano2025expiring}. What remains under-specified is the end-to-end meaning of a policy once claims derived from a stablecoin cross protocol boundaries. This paper addresses that problem through a small, inspectable artefact rather than a purportedly complete monetary architecture.
 
 The contribution is threefold. First, the paper defines semantic policy leakage and separates local token compliance from end-to-end economic compliance. Second, it supplies an executable counterexample: a destination policy is correctly enforced by the underlying ERC-20-like contract, but an approved wrapper permits the restricted value to circulate. Third, it formulates a stochastic network experiment and a set of security requirements that can be tested across larger protocol graphs. The argument is deliberately bounded. It does not claim that all stablecoin restrictions can be bypassed, nor that composability is undesirable. It shows instead that policy strength must be stated with reference to the system boundary over which it is meant to hold.
+
+Figure~\ref{fig:path} previews the mechanism studied throughout the paper. The important transition is not an illicit movement of PUSD. It is the creation of a second claim whose transfer rules no longer carry the original policy.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{../figures/semantic_policy_leakage.pdf}
+\caption{Semantic policy leakage through an approved wrapper. The underlying token remains inside the approved venue while its economic value becomes transferable as a receipt.}
+\label{fig:path}
+\end{figure}
 
 \section{From token rules to economic claims}
 
@@ -92,6 +102,40 @@ The simulation records escape frequency and the mean number of examined hops. In
 
 The baseline yields two hypotheses. First, expanding the number of approved integrations can rapidly increase leakage even when each venue presents a small individual risk. Second, detection must improve with connectivity merely to preserve a constant system-level risk. This creates a policy-composability frontier. A design cannot claim both unrestricted permissionless integration and strong purpose control unless it explains how policy semantics propagate to every derived claim.
 
+Figure~\ref{fig:curves} shows the analytical relationship when composability and bridge access are both fixed at 0.8. With weak detection, the probability of finding at least one route approaches one after only a few reachable venues. Even a detection probability of 0.9 does not eliminate accumulation across a sufficiently connected graph. These values are scenario parameters rather than empirical estimates; their role is to make the nonlinear exposure created by repeated composition visible.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.88\linewidth]{../figures/escape_probability.pdf}
+\caption{Analytical policy-escape probability as the number of reachable venues grows, with composability $c=0.8$ and bridge access $b=0.8$.}
+\label{fig:curves}
+\end{figure}
+
+The seeded Monte Carlo experiment produces the same qualitative pattern. Table~\ref{tab:benchmarks} reports selected scenarios at high composability and bridge access, while Figure~\ref{fig:heatmap} presents the corresponding grid. Sampling variation is small at 20,000 trials, but the table should still be read as model output rather than a measurement of deployed protocols.
+
+\begin{table}[ht]
+\centering
+\caption{Selected simulated escape rates ($c=0.8$, $b=0.8$, 20,000 trials).}
+\label{tab:benchmarks}
+\begin{tabular}{rrrr}
+\toprule
+Reachable venues & Detection 0.1 & Detection 0.5 & Detection 0.9 \\
+\midrule
+2  & 81.8\% & 54.3\% & 12.4\% \\
+5  & 98.7\% & 85.7\% & 27.4\% \\
+10 & 100.0\% & 97.8\% & 48.2\% \\
+20 & 100.0\% & 99.9\% & 72.7\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.78\linewidth]{../figures/escape_heatmap.pdf}
+\caption{Monte Carlo escape rates under high composability and bridge access. Each cell is generated from the repository's fixed-seed simulation.}
+\label{fig:heatmap}
+\end{figure}
+
 An empirical extension should construct a time-indexed graph whose edges are observed deposits, mints, swaps and bridge events. The unit of analysis would be a transformation path rather than a wallet. Candidate labels include whether the terminal claim is transferable, redeemable after the underlying deadline, administered by a different governance domain, or usable as collateral. Survival analysis could estimate the time to first policy escape, while graph ablation would measure which venue classes contribute most to reachable unrestricted value. Such a design would also permit comparison between architectural families without treating all stablecoins as equivalent.
 
 \section{Security requirements}
@@ -99,6 +143,23 @@ An empirical extension should construct a time-indexed graph whose edges are obs
 The counterexample suggests that policy claims should be written as falsifiable requirements. The first is \emph{claim closure}: every transferable claim fully backed by restricted units must carry a policy at least as strong as the underlying asset. The second is \emph{redemption consistency}: no party that is ineligible to receive the underlying asset may acquire unilateral redemption control through a derivative position. Third, \emph{temporal monotonicity} requires that transformation before expiry must not create a redeemable claim that survives the deadline, unless that exception is explicitly part of the monetary design. Fourth, \emph{upgrade continuity} requires approved venues and their dependencies to preserve these properties after an upgrade. Finally, \emph{failure transparency} requires the issuer to state which rules hold only on the native ledger and which are intended to survive bridges, custody, insolvency and off-chain enforcement.
 
 These requirements impose costs. A taint-propagation scheme can reduce fungibility and create denial-of-service risk. Identity-bound redemption introduces surveillance and exclusion concerns. A closed set of venues weakens innovation and may concentrate governance power. Global expiry can harm innocent recipients and create discontinuities near maturity. The appropriate conclusion is therefore not that every rule should be made end-to-end. It is that issuers should avoid claiming end-to-end control when they have implemented only a transfer predicate.
+
+\begin{table}[ht]
+\centering
+\caption{Defensive options and the trade-offs they leave unresolved.}
+\label{tab:defences}
+\begin{tabular}{p{0.23\linewidth}p{0.31\linewidth}p{0.36\linewidth}}
+\toprule
+Defence & What it improves & Residual cost or failure \\
+\midrule
+Non-transferable receipts & Stops the demonstrated receipt transfer & Collateralisation, key sale, and delegated control remain possible \\
+Venue allow-list & Reduces direct exposure to unknown contracts & Upgrade risk, dependency drift, and governance concentration \\
+Policy propagation metadata & Makes intended restrictions machine-readable & Relies on honest interpretation by downstream protocols \\
+Identity-bound redemption & Links claims to eligible beneficiaries & Privacy loss, exclusion risk, and off-chain identity dependence \\
+Runtime graph monitoring & Detects new transformation routes & Reactive control; incomplete visibility across bridges and private settlement \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 Privacy makes the trade-off sharper. If compliance depends on beneficial ownership and purpose, a system may need identity attestations or transaction context. Zero-knowledge credentials can reduce disclosure, but they do not by themselves prove the real-world purpose of a purchase or prevent a recipient from reselling goods. Security analysis must include these residual channels rather than treating cryptographic eligibility as equivalent to economic enforcement.
 
@@ -125,7 +186,7 @@ Programmable stablecoins do not eliminate the distinction between code and insti
 This leads to a practical standard for future designs. A claim about restricted money should identify the economic entitlement being controlled, the protocol graph over which the claim is meant to hold, and the evidence by which failure can be detected. Where derived claims cannot be governed, the restriction should be described as ledger-local. Where stronger control is required, designers must confront the costs to privacy, fungibility, openness and resilience. Treating these trade-offs as security requirements is more credible than assuming that programmability at issuance implies control after composition.
 
 \section*{Reproducibility statement}
-The Solidity contracts, Foundry tests, threat model and Monte Carlo script are released with this working paper. The experiment uses no private API, wallet or proprietary dataset. Running \texttt{forge test} reproduces the contract counterexample, and \texttt{python analysis/simulate.py} generates the synthetic scenario table from a fixed seed. The artefact is research software and has not been audited for production use.
+The Solidity contracts, Foundry tests, threat model and Monte Carlo scripts are released with this working paper. The experiment uses no private API, wallet or proprietary dataset. Running \texttt{forge test} reproduces the contract counterexample, \texttt{python analysis/simulate.py} generates the synthetic scenario table from a fixed seed, and \texttt{python analysis/plot\_results.py} rebuilds all figures. The artefact is research software and has not been audited for production use.
 
 \begin{thebibliography}{99}
 \bibitem{moin2020sok} Moin, A., Sekniqi, K., and Sirer, E. G. SoK: A classification framework for stablecoin designs. In \emph{Financial Cryptography and Data Security}, 2020.
