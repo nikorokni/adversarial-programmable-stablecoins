@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+interface Vm {
+    function prank(address) external;
+    function warp(uint256) external;
+    function expectRevert(bytes4) external;
+}
+
+contract TestBase {
+    Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    function assertEq(uint256 a, uint256 b) internal pure { require(a == b, "not equal"); }
+}
+

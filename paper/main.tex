@@ -1,0 +1,145 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{listings}
+\hypersetup{colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single}
+
+\title{Adversarial Programmability in Stablecoins:\\Security, Composability, and Systemic Risk in Policy-Constrained Digital Money}
+\author{Niko Rokni\\London, United Kingdom}
+\date{Working paper, August 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Programmable stablecoins are often presented as money whose permitted uses can be fixed in code. That description is accurate only at the boundary of the issuing contract. Once a token can be deposited in a pool, pledged as collateral, wrapped, bridged, or exchanged for a transferable receipt, a rule that is locally enforced may cease to constrain the economic claim created downstream. This paper calls that gap \emph{semantic policy leakage}. It develops a requirements-led threat model for expiring, destination-restricted, and purpose-bound stablecoins; supplies a minimal Solidity experiment in which every transfer of the underlying token satisfies its stated predicate while an approved wrapper recreates unrestricted value; and proposes a network model for estimating how venue count, composability, bridge access, and detection affect escape probability. The central result is not that programmable money is impossible, but that its enforceable policy surface is narrower than its contract interface suggests. Strong end-to-end restrictions require control over derived claims and redemption, not merely transfer hooks. The paper concludes with design principles and testable security properties intended to make policy claims falsifiable before deployment.
+\end{abstract}
+
+\section{Introduction}
+
+Stablecoins have made an old monetary ambition technically immediate: an issuer can attach executable conditions to a unit of value. A payment may be limited to an approved merchant, a public benefit may expire, a token may be frozen after a sanctions update, or a local-currency instrument may be prevented from leaving a domestic settlement network. These controls are attractive because they appear more precise than institutional rules enforced after the event. Yet the same systems are routinely designed to remain compatible with decentralised exchanges, lending markets, custody contracts and bridges. Policy control and permissionless composition therefore meet at the same token interface.
+
+The resulting problem is easily missed when analysis stops at the first contract call. Suppose Alice holds a purpose-bound stablecoin and cannot transfer it directly to Bob. If an approved venue accepts Alice's token and issues an ordinary bearer receipt, Alice can transfer that receipt to Bob. No forbidden transfer of the original token has occurred, the stablecoin contract has behaved exactly as specified, and the intended restriction has nevertheless failed in economic terms. The rule governs an object in a ledger; the user trades the claim that object supports. Expiry creates a related problem. Locking value before a deadline may create a derivative or off-chain entitlement that survives the underlying unit, while a bridge can replace a policy-bearing asset with a representation whose administrator and failure modes differ from those of the issuer.
+
+Existing work has separately clarified stablecoin mechanisms, DeFi composition, smart-contract attacks, and the requirements of digital cash \cite{moin2020sok,clark2020sok,werner2022sok,stajano2023sleepwalking}. Work on expiring digital cash has also shown that seemingly simple monetary conditions contain difficult security and usability questions \cite{stajano2025expiring}. What remains under-specified is the end-to-end meaning of a policy once claims derived from a stablecoin cross protocol boundaries. This paper addresses that problem through a small, inspectable artefact rather than a purportedly complete monetary architecture.
+
+The contribution is threefold. First, the paper defines semantic policy leakage and separates local token compliance from end-to-end economic compliance. Second, it supplies an executable counterexample: a destination policy is correctly enforced by the underlying ERC-20-like contract, but an approved wrapper permits the restricted value to circulate. Third, it formulates a stochastic network experiment and a set of security requirements that can be tested across larger protocol graphs. The argument is deliberately bounded. It does not claim that all stablecoin restrictions can be bypassed, nor that composability is undesirable. It shows instead that policy strength must be stated with reference to the system boundary over which it is meant to hold.
+
+\section{From token rules to economic claims}
+
+A stablecoin contract observes addresses, balances, call data and chain state. A policy, by contrast, is usually expressed in terms such as ``only food'', ``only this beneficiary'', or ``not after this date''. The difference is not linguistic. It determines whether the policy can be evaluated from facts available to the contract. An address can be allow-listed, but the contract cannot generally determine whether the economic beneficiary of a transferable pool share is also allow-listed. A timestamp can stop redemption, but cannot erase a private agreement written against a pre-expiry deposit. Purpose is especially difficult because an on-chain transfer rarely establishes what was purchased.
+
+Let $T$ denote the state transition function of the stablecoin and let $P_T(x)$ be the predicate checked for an attempted transition $x$. Local compliance means
+\begin{equation}
+  \forall x \in \mathcal{X}_T,\quad T(x) \text{ succeeds} \Rightarrow P_T(x)=1.
+\end{equation}
+This property can be unit-tested and, for a sufficiently small contract, formally verified. It says nothing about claims issued by other protocols. Let $G=(V,E)$ be a protocol graph in which vertices are contracts or settlement domains and an edge records a transformation from one claim to another. For a path $\pi$ beginning with the restricted asset, define $C(\pi)$ as the final economically transferable claim and $P_E(C)$ as the policy evaluated over that claim. End-to-end compliance requires
+\begin{equation}
+  \forall \pi \in \Pi(G),\quad P_E(C(\pi))=1.
+\end{equation}
+The second statement is much stronger. Adding a new wrapper, lending pool or bridge expands $\Pi(G)$ even when the stablecoin bytecode never changes. A policy can therefore weaken without an upgrade or exploit in the issuer's contract.
+
+This distinction resembles a familiar lesson in security engineering: a component may satisfy its specification while the composed system violates the user's requirement. In DeFi the effect is amplified by atomic transactions and public deployment. Flash liquidity can remove capital constraints from an attack path; routers can traverse multiple pools; and maximal extractable value changes the ordering assumptions on which a mechanism may depend \cite{daian2020flash}. The relevant attack surface is not limited to code called directly by the stablecoin.
+
+\section{Threat model and policy classes}
+
+The issuer in our model wants an asset to retain broad ERC-20 interoperability while enforcing at least one of three rules. A destination rule restricts recipients to approved venues. A temporal rule prevents transfer or redemption after a deadline. A purpose rule intends the value to support a specified class of expenditure. Users may deploy contracts, divide holdings, coordinate across addresses, buy derivatives, transfer keys, or settle off-chain. Approved venues need not be malicious: a generic vault can violate the issuer's intention simply by issuing freely transferable shares. The base chain, signature scheme and consensus are assumed secure, while issuer-key compromise and censorship by block producers are left outside the first experiment.
+
+The protected asset is an economic entitlement derived from restricted units. This makes the adversary's objective broader than stealing tokens. Success occurs when an unapproved party obtains a transferable or redeemable claim whose value is substantially backed by the restricted stablecoin. Four route families are particularly important. Wrapping replaces the token with a receipt. Collateralisation produces a loan asset while the stablecoin remains locked. Exchange routes transform value through an approved automated market maker. Bridging creates a representation in a domain where enforcement, finality and administration may differ. Private-key sale and off-chain novation form a residual route that pure smart-contract controls cannot fully remove.
+
+Table~\ref{tab:classes} relates intended policies to representative evasions and the information needed for stronger enforcement. The table is not a list of independent software bugs. Most rows describe a boundary failure in which the issuer lacks authority or observability over a downstream claim.
+
+\begin{table}[ht]
+\centering
+\caption{Policy classes and composition failures.}
+\label{tab:classes}
+\begin{tabular}{p{0.20\linewidth}p{0.35\linewidth}p{0.35\linewidth}}
+\toprule
+Policy & Representative route & Additional enforcement surface \\
+\midrule
+Destination-bound & Deposit in approved vault; transfer vault receipt & Receipt transfer and redemption identity \\
+Expiring & Pre-expiry conversion into derivative or durable service credit & Maturity propagation and settlement rules \\
+Purpose-bound & Approved merchant resells value or issues substitute credit & Merchant conduct and real-world purchase evidence \\
+Jurisdiction-bound & Bridge locks token and mints representation elsewhere & Bridge governance and destination-domain controls \\
+Holding limit & Split across addresses or use pooled beneficial ownership & Identity and aggregate beneficial ownership \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Executable counterexample}
+
+The accompanying repository contains two intentionally small Solidity contracts. \texttt{PolicyStablecoin} allows a transfer only when either the sender or receiver is an approved venue, and it rejects transfers after a fixed expiry. \texttt{ReceiptWrapper} can be approved by the issuer, accepts deposits, and records receipt balances. The wrapper's receipts are transferable without consulting the issuer's policy.
+
+Alice receives 100 PUSD. A direct Alice-to-Bob transfer reverts because neither address is approved. Alice then approves the wrapper and deposits 40 PUSD. This underlying transfer is valid: its recipient is an approved venue. Alice transfers the resulting receipt balance to Bob. The stablecoin still reports that all PUSD is held by an approved address, yet Bob now controls a claim against 40 PUSD. The contract-level invariant is intact and the economic policy is not.
+
+The experiment is deliberately free of proxy upgrades, oracle manipulation and reentrancy. Adding those mechanisms would obscure the point by making the failure look like an implementation mistake. It is a specification failure: the destination predicate is written over PUSD transfers, while the intended requirement concerns control of value. Foundry tests demonstrate the blocked direct transfer, the successful receipt route, expiry enforcement on the underlying asset and a fuzzed range of deposits. The counterexample is constructive evidence that local transfer compliance is not sufficient for destination control.
+
+One response is to make receipts non-transferable. This closes the demonstrated path but does not settle the general problem. The wrapper may allow withdrawal to a designated address whose key is sold, accept the receipt as collateral, or expose a callable position through account abstraction. A registry of compliant wrappers similarly shifts the question to transitive dependencies: which external calls may those wrappers make, and how are future upgrades treated? The policy boundary has to be explicit.
+
+\section{Network experiment}
+
+To move beyond one wrapper, the repository includes a reproducible Monte Carlo model. It is not calibrated as a forecast. Its purpose is to expose comparative statics and guide later empirical measurement. In each trial, a restricted position encounters up to $n$ venues. At a venue, a composable route is available with probability $c$, bridge or substitute-claim access is available with probability $b$, and the route is detected or blocked with probability $d$. Under independence, the probability of at least one successful route is
+\begin{equation}
+  \Pr(\text{escape}) = 1-\left[1-cb(1-d)\right]^n.
+\end{equation}
+The simulation records escape frequency and the mean number of examined hops. Independence is plainly unrealistic for deployed DeFi: popular routers share infrastructure, bridges concentrate liquidity, and controls are correlated. That limitation is useful rather than fatal at this stage because it makes the baseline transparent. A subsequent empirical paper can replace constant probabilities with estimates derived from verified bytecode, event traces and protocol dependency graphs.
+
+The baseline yields two hypotheses. First, expanding the number of approved integrations can rapidly increase leakage even when each venue presents a small individual risk. Second, detection must improve with connectivity merely to preserve a constant system-level risk. This creates a policy-composability frontier. A design cannot claim both unrestricted permissionless integration and strong purpose control unless it explains how policy semantics propagate to every derived claim.
+
+An empirical extension should construct a time-indexed graph whose edges are observed deposits, mints, swaps and bridge events. The unit of analysis would be a transformation path rather than a wallet. Candidate labels include whether the terminal claim is transferable, redeemable after the underlying deadline, administered by a different governance domain, or usable as collateral. Survival analysis could estimate the time to first policy escape, while graph ablation would measure which venue classes contribute most to reachable unrestricted value. Such a design would also permit comparison between architectural families without treating all stablecoins as equivalent.
+
+\section{Security requirements}
+
+The counterexample suggests that policy claims should be written as falsifiable requirements. The first is \emph{claim closure}: every transferable claim fully backed by restricted units must carry a policy at least as strong as the underlying asset. The second is \emph{redemption consistency}: no party that is ineligible to receive the underlying asset may acquire unilateral redemption control through a derivative position. Third, \emph{temporal monotonicity} requires that transformation before expiry must not create a redeemable claim that survives the deadline, unless that exception is explicitly part of the monetary design. Fourth, \emph{upgrade continuity} requires approved venues and their dependencies to preserve these properties after an upgrade. Finally, \emph{failure transparency} requires the issuer to state which rules hold only on the native ledger and which are intended to survive bridges, custody, insolvency and off-chain enforcement.
+
+These requirements impose costs. A taint-propagation scheme can reduce fungibility and create denial-of-service risk. Identity-bound redemption introduces surveillance and exclusion concerns. A closed set of venues weakens innovation and may concentrate governance power. Global expiry can harm innocent recipients and create discontinuities near maturity. The appropriate conclusion is therefore not that every rule should be made end-to-end. It is that issuers should avoid claiming end-to-end control when they have implemented only a transfer predicate.
+
+Privacy makes the trade-off sharper. If compliance depends on beneficial ownership and purpose, a system may need identity attestations or transaction context. Zero-knowledge credentials can reduce disclosure, but they do not by themselves prove the real-world purpose of a purchase or prevent a recipient from reselling goods. Security analysis must include these residual channels rather than treating cryptographic eligibility as equivalent to economic enforcement.
+
+\section{Implications for local-currency stablecoins}
+
+The issue is especially consequential for local-currency stablecoins deployed in high-inflation or capital-controlled economies. A design may try to preserve domestic use by limiting conversion into dollar stablecoins, external bridges or unapproved exchanges. Yet the incentive to obtain a harder-currency claim is strongest precisely when the local peg is under pressure. If an approved lending market accepts the local token as collateral, users may borrow a globally transferable asset without selling the restricted token. The balance sheet records compliance; the economic exposure has crossed the intended boundary.
+
+This observation connects micro-level contract design with systemic risk. During stress, collateral values, redemption expectations and liquidity can move together. Restricting direct transfers may push activity into opaque derivatives rather than stop it. A governance response that abruptly removes venues can strand legitimate positions and amplify liquidation pressure. For this reason, policy evaluation should combine smart-contract testing with liquidity and solvency analysis. The relevant question is not only whether a rule can be bypassed, but how attempted enforcement changes leverage, market depth and the distribution of losses.
+
+For regulators, a protocol graph offers a more informative object than a binary classification of a token as regulated or unregulated. For developers, it suggests integration tests that follow value across contracts instead of asserting only that a revert occurred. For users, it clarifies that a stablecoin may be stable in price while its use restrictions, redemption rights and bridge representations have different trust assumptions.
+
+\section{Limitations and research agenda}
+
+The prototype proves possibility, not prevalence. Its wrapper is intentionally simple, the network probabilities are synthetic, gas and price impact are omitted, and users are represented as homogeneous adversaries. Real protocols contain governance delays, fee tiers, liquidations, identity providers and legal agreements that may prevent or deter some paths. Conversely, private-key markets and off-chain settlement make complete observation impossible. These limitations prevent a numerical claim about the present scale of policy leakage.
+
+The next stage is an empirical dataset of stablecoin transformations. Verified contracts can be classified by the claims they issue, while transaction traces can identify paths from policy-bearing tokens to unrestricted assets. Historical policy changes would provide quasi-experimental variation: when an address set, bridge or collateral rule changes, one can measure substitution toward alternative routes. Interviews with issuers and venue operators would help distinguish deliberately permitted conversions from unintended leakage. The resulting evidence could calibrate the network model and identify where enforcement causes more systemic fragility than it removes.
+
+Formal work is also needed. Claim closure is a hyperproperty because it compares behaviour across multiple executions and contracts, not a simple invariant over one balance mapping. Practical verification will require assumptions about external protocols and upgrades. Compositional specifications, runtime monitoring and machine-readable policy metadata are promising directions, but any metadata standard must confront dishonest or incomplete declarations. A rigorous system should make its trust boundary visible rather than encode confidence in a label.
+
+\section{Conclusion}
+
+Programmable stablecoins do not eliminate the distinction between code and institutions; they relocate it. A transfer condition can be exact within one contract while the value governed by that contract is transformed elsewhere. The executable counterexample demonstrates this without relying on a coding vulnerability: the underlying stablecoin remains locally compliant as an approved wrapper recreates unrestricted transferability. The policy has not been hacked. Its boundary has been crossed.
+
+This leads to a practical standard for future designs. A claim about restricted money should identify the economic entitlement being controlled, the protocol graph over which the claim is meant to hold, and the evidence by which failure can be detected. Where derived claims cannot be governed, the restriction should be described as ledger-local. Where stronger control is required, designers must confront the costs to privacy, fungibility, openness and resilience. Treating these trade-offs as security requirements is more credible than assuming that programmability at issuance implies control after composition.
+
+\section*{Reproducibility statement}
+The Solidity contracts, Foundry tests, threat model and Monte Carlo script are released with this working paper. The experiment uses no private API, wallet or proprietary dataset. Running \texttt{forge test} reproduces the contract counterexample, and \texttt{python analysis/simulate.py} generates the synthetic scenario table from a fixed seed. The artefact is research software and has not been audited for production use.
+
+\begin{thebibliography}{99}
+\bibitem{moin2020sok} Moin, A., Sekniqi, K., and Sirer, E. G. SoK: A classification framework for stablecoin designs. In \emph{Financial Cryptography and Data Security}, 2020.
+\bibitem{clark2020sok} Clark, J., Demirag, D., and Moosavi, S. SoK: Demystifying stablecoins. 2020. \url{https://arxiv.org/abs/1907.12448}
+\bibitem{werner2022sok} Werner, S. M., Perez, D., Gudgeon, L., Klages-Mundt, A., Harz, D., and Knottenbelt, W. J. SoK: Decentralized finance (DeFi). In \emph{ACM Conference on Advances in Financial Technologies}, 2022.
+\bibitem{stajano2023sleepwalking} Stajano, F. Sleepwalking into disaster? Requirements engineering for digital cash. In \emph{Security Protocols XXVIII}, Springer, 2023.
+\bibitem{stajano2025expiring} Stajano, F., Samaria, F., and Zi, S. On the nature and security of expiring digital cash. 2025.
+\bibitem{daian2020flash} Daian, P. et al. Flash Boys 2.0: Frontrunning in decentralized exchanges, miner extractable value, and consensus instability. In \emph{IEEE Symposium on Security and Privacy}, 2020.
+\bibitem{qin2021attacking} Qin, K., Zhou, L., Livshits, B., and Gervais, A. Attacking the DeFi ecosystem with flash loans for fun and profit. In \emph{Financial Cryptography and Data Security}, 2021.
+\bibitem{eip20} Vogelsteller, F. and Buterin, V. ERC-20 token standard. Ethereum Improvement Proposal 20, 2015. \url{https://eips.ethereum.org/EIPS/eip-20}
+\bibitem{uniswap2021} Adams, H. et al. Uniswap v3 core. Technical whitepaper, 2021. \url{https://uniswap.org/whitepaper-v3.pdf}
+\bibitem{chainlink2021} Breidenbach, L. et al. Chainlink 2.0: Next steps in the evolution of decentralized oracle networks. 2021.
+\bibitem{ccaf2026} Cambridge Centre for Alternative Finance. \emph{Tokenised Money: Use Cases, Interoperability and Regulation}. University of Cambridge, 2026.
+\bibitem{gudgeon2020defi} Gudgeon, L., Perez, D., Harz, D., Livshits, B., and Gervais, A. The decentralized financial crisis. In \emph{Crypto Valley Conference on Blockchain Technology}, 2020.
+\end{thebibliography}
+
+\end{document}
